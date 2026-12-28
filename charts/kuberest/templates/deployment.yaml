@@ -51,6 +51,10 @@ spec:
           value: "{{ .Values.tenants.enabled }}"
         - name: TENANT_LABEL
           value: "{{ .Values.tenants.label }}"
+        {{- if .Values.vault.enabled }}
+        - name: VAULT_AUDIENCE
+          value: "{{ .Values.vault.audience }}"
+        {{- end }}
         {{- with .Values.env }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

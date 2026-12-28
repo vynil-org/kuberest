@@ -25,6 +25,9 @@ pub enum Error {
     #[error("{0} query failed: {1}")]
     MethodFailed(String, u16, String),
 
+    #[error("Vault error: {0}")]
+    VaultError(String),
+
     #[error("TeardownIncomplete")]
     TeardownIncomplete,
 
@@ -64,6 +67,8 @@ mod handlebarshandler;
 mod k8shandlers;
 mod passwordhandler;
 mod rhaihandler;
+mod vault;
+pub use vault::ALLOW_TOKEN_ANNOTATION;
 
 #[cfg(test)] pub mod fixtures;
 

@@ -3,7 +3,7 @@ use crate::{
     k8shandlers::{ConfigMapHandler, SecretHandler},
     passwordhandler::Passwords,
     rhaihandler::Script,
-    telemetry, template, update,
+    telemetry, template, update, vault,
     writes::{self, AsyncWrite, DiffMode, ItemCtx},
 };
 use chrono::{self, DateTime, Utc};
@@ -993,6 +993,7 @@ impl RestEndPoint {
         }
         let mut rhai = Script::new();
         rhai.ctx.set_or_push("hbs", hbs.clone());
+        vault::register(&mut rhai.engine, client.clone(), &ns);
         let use_multi = std::env::var("MULTI_TENANT")
             .unwrap_or_else(|_| "true".to_string())
             .to_lowercase()
@@ -2147,6 +2148,7 @@ impl RestEndPoint {
         }
         let mut rhai = Script::new();
         rhai.ctx.set_or_push("hbs", hbs.clone());
+        vault::register(&mut rhai.engine, client.clone(), &ns);
         // Read the inputs first
         if do_prepare_client {
             if let Some(inputs) = self.spec.clone().inputs {

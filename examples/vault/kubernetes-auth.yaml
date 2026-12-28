@@ -1,0 +1,42 @@
+# Read a Vault secret with the Kubernetes auth method, as a ServiceAccount of this namespace:
+# no Vault token is stored anywhere (contrary to read-kv.yaml).
+#
+# Requires the operator installed with `vault.enabled=true`. With the Vault of dev-vault.yaml,
+# here in the namespace `default`:
+#
+#   kubectl create clusterrolebinding vault-auth --clusterrole=system:auth-delegator --serviceaccount=default:default
+#   kubectl exec -i deploy/vault -- sh <<'EOS'
+#   export VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root
+#   vault auth enable kubernetes
+#   vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+#   echo 'path "secret/data/my-app/*" { capabilities = ["read"] }' | vault policy write my-app -
+#   vault write auth/kubernetes/role/my-app bound_service_account_names=my-app \
+#     bound_service_account_namespaces=default audience=vault policies=my-app
+#   vault kv put secret/my-app/db password=s3cret
+#   EOS
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: my-app
+  annotations:
+    kuberest.solidite.fr/allow-token: "true"
+---
+apiVersion: kuberest.solidite.fr/v1
+kind: RestEndPoint
+metadata:
+  name: vault-kubernetes-auth
+spec:
+  checkFrequency: 3600
+  init: |
+    let vault = new_vault(#{ url: "http://vault.default.svc:8200", serviceAccount: "my-app", role: "my-app" });
+    #{ db: vault.kv_read("secret", "my-app/db") }
+  # The API to configure: here Vault again, to keep the example self-contained
+  client:
+    baseurl: http://vault.default.svc:8200/v1
+  # Only because this example wants the value in a Secret
+  outputs:
+  - kind: Secret
+    metadata:
+      name: from-vault-kubernetes-auth
+    data:
+      password: "{{ init.db.password }}"

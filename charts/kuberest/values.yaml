@@ -57,6 +57,15 @@ tenants:
   enabled: true
   label: "kuberest.solidite.fr/tenant"
 
+# Vault helpers of the scripts (new_vault), with the Kubernetes auth method of Vault
+vault:
+  # Grants the operator, cluster-wide, the right to request ServiceAccount tokens. It only
+  # does so for a ServiceAccount of the RestEndPoint namespace annotated with
+  # kuberest.solidite.fr/allow-token: "true"
+  enabled: false
+  # Audience of those tokens, to set on the Vault role. Never one of the API server
+  audience: "vault"
+
 env: []
 
 service:

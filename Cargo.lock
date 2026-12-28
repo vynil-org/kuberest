@@ -1774,6 +1774,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prometheus",
  "rand 0.8.8",
+ "reqwest 0.12.28",
  "rhai",
  "schemars",
  "serde",

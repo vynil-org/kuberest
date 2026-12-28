@@ -83,10 +83,13 @@ vynil-core = "0.10.0"
 base64 = "0.22.1"
 rand = "0.8.5"
 serde_json_path = "0.7.1"
+# Same major and TLS stack as vynil-core, for the Vault helpers
+reqwest = { version = "0.12.24", default-features = false, features = ["charset", "http2", "json", "rustls-tls", "system-proxy"] }
 
 [dev-dependencies]
 assert-json-diff = "2.0.2"
 http = "1"
 hyper = "1"
 tower-test = "0.4.0"
+tokio = { version = "1.41.0", features = ["io-util", "net"] }
 
