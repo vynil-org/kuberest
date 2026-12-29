@@ -1,7 +1,10 @@
 [package]
 name = "kuberest"
 version = "1.5.0"
-authors = ["Sébastien Huss <sebastien.huss@gmail.com>"]
+authors = [
+  "Sébastien Huss <sebastien.huss@gmail.com>",
+  "Xavier Mortelette <reivaxm@gmail.com>",
+]
 edition = "2024"
 default-run = "controller"
 license = "Apache-2.0"
@@ -79,7 +82,7 @@ thiserror = "2.0.3"
 anyhow = "1.0.75"
 handlebars =  { version = "6.2.0", features = ["script_helper", "string_helpers"] }
 rhai = { version = "1.20.0", features = ["sync", "serde"] }
-vynil-core = "0.10.0"
+vynil-core = "0.11.0"
 base64 = "0.22.1"
 rand = "0.8.5"
 serde_json_path = "0.7.1"
