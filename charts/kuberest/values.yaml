@@ -63,7 +63,8 @@ vault:
   # does so for a ServiceAccount of the RestEndPoint namespace annotated with
   # kuberest.solidite.fr/allow-token: "true"
   enabled: false
-  # Audience of those tokens, to set on the Vault role. Never one of the API server
+  # Audience of those tokens, to set on the Vault role. Never one of the API server: only the
+  # usual ones are refused, so check yours (custom issuer URL, GKE, Talos, ...)
   audience: "vault"
 
 env: []

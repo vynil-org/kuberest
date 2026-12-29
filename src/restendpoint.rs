@@ -2149,6 +2149,8 @@ impl RestEndPoint {
         let mut rhai = Script::new();
         rhai.ctx.set_or_push("hbs", hbs.clone());
         vault::register(&mut rhai.engine, client.clone(), &ns);
+        // Set when `init` fails and `client.teardown` allows to leave the remote objects behind
+        let mut abandoned: Option<String> = None;
         // Read the inputs first
         if do_prepare_client {
             if let Some(inputs) = self.spec.clone().inputs {
@@ -2341,14 +2343,22 @@ impl RestEndPoint {
             // Run the init script
             if let Some(script) = self.spec.init.clone() {
                 let cnd = conditions.clone();
+                let mut failure = None;
                 values["init"] = rhai.eval(&script).unwrap_or_else(|e| {
+                    failure = Some(format!("{e:?}"));
                     conditions.push(ApplicationCondition::init_script_failed(&format!("{e:?}")));
                     json!({})
                 });
+                // Without `init` there may be no way to reach the API anymore (no ServiceAccount
+                // token in a terminating namespace for instance): only an explicit opt-in gives up
+                if self.spec.client.teardown == Some(true) {
+                    abandoned = failure;
+                }
                 // Validate that init-script went Ok
-                if cnd
-                    .iter()
-                    .any(|c| c.condition_type != ConditionsType::InputMissing)
+                if abandoned.is_none()
+                    && cnd
+                        .iter()
+                        .any(|c| c.condition_type != ConditionsType::InputMissing)
                 {
                     let msg = "Init-script failed";
                     Self::publish_warning(
@@ -2377,6 +2387,31 @@ impl RestEndPoint {
             }
             rhai.set_dynamic("init", &values["init"]);
             rhai.set_dynamic("values", &values);
+        }
+
+        if let Some(failure) = &abandoned {
+            let left: Vec<String> = self
+                .owned_target()
+                .iter()
+                .filter(|o| o.teardown)
+                .map(|o| format!("{}.{} ({})", o.group, o.name, o.key))
+                .collect();
+            let msg = format!(
+                "init failed and client.teardown is true: no teardown script nor remote delete, left behind: [{}]. {failure}",
+                left.join(", ")
+            );
+            warn!("RestEndPoint {ns}/{name}: {msg}");
+            Self::publish_warning(
+                &recorder,
+                &obj_ref,
+                String::from("TeardownAbandoned"),
+                msg,
+                String::from("deleting"),
+            )
+            .await?;
+            // Whatever failed while preparing the client does not matter anymore
+            conditions.clear();
+            do_prepare_client = false;
         }
 
         // Setup the httpClient
@@ -2437,7 +2472,7 @@ impl RestEndPoint {
         let mut target_new: Vec<OwnedRestPoint> = Vec::new();
 
         // Start the teardown script
-        if let Some(script) = self.spec.teardown.clone() {
+        if let Some(script) = self.spec.teardown.clone().filter(|_| abandoned.is_none()) {
             let cnd = conditions.clone();
             values["pre"] = rhai.eval(&script).unwrap_or_else(|e| {
                 conditions.push(ApplicationCondition::post_script_failed(&format!("{e:?}")));
@@ -2476,7 +2511,7 @@ impl RestEndPoint {
         }
 
         // Delete writes
-        if let Some(status) = self.status.clone() {
+        if let Some(status) = self.status.clone().filter(|_| abandoned.is_none()) {
             for obj in status.owned_target {
                 if obj.teardown && !obj.key.is_empty() {
                     let delete_result = if obj.children_no_sub_key.unwrap_or(false) {
@@ -2899,6 +2934,55 @@ mod test {
         );
         assert_eq!(status.owned_target, vec![an_owned_write()]);
         assert!(!finalizer_was_removed(&calls));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_init_releases_the_finalizer_only_with_client_teardown() {
+        vynil_core::set_client_name(super::get_client_name);
+        // (client.teardown, teardown script, missing input, released)
+        for (teardown, script, missing_input, released) in [
+            (Some(true), false, false, true),
+            (Some(true), true, false, true),
+            (Some(true), false, true, true),
+            (None, false, false, false),
+            (Some(false), false, false, false),
+        ] {
+            let case = format!("{teardown:?} script={script} missing_input={missing_input}");
+            let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            api.set_nonblocking(true).unwrap();
+            let mut rep = rep_missing(true, None)
+                .with_status(status_with(vec![an_owned_write()]))
+                .needs_delete();
+            if !missing_input {
+                rep.spec.inputs = None;
+            }
+            // kept: the deletes are still attempted, against a closed port
+            rep.spec.client.baseurl = if released {
+                format!("http://{}", api.local_addr().unwrap())
+            } else {
+                "http://127.0.0.1:1".into()
+            };
+            rep.spec.client.teardown = teardown;
+            rep.spec.init = Some(r#"throw "no token""#.into());
+            if script {
+                rep.spec.teardown = Some(r#"throw "must not run""#.into());
+            }
+            let (ctx, calls) = apiserver_without_inputs(rep.clone());
+            let result = reconcile(Arc::new(rep), ctx).await;
+            assert_eq!(result.is_ok(), released, "{case}");
+            assert_eq!(finalizer_was_removed(&calls), released, "{case}");
+            if released {
+                assert!(api.accept().is_err(), "{case}: the API must not be called");
+                let calls = calls.lock().unwrap();
+                assert!(
+                    calls
+                        .iter()
+                        .any(|(_, path, body)| path.contains("/events")
+                            && body["reason"] == "TeardownAbandoned"),
+                    "{case}"
+                );
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

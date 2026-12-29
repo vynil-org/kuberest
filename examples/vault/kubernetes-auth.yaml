@@ -11,7 +11,7 @@
 #   vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
 #   echo 'path "secret/data/my-app/*" { capabilities = ["read"] }' | vault policy write my-app -
 #   vault write auth/kubernetes/role/my-app bound_service_account_names=my-app \
-#     bound_service_account_namespaces=default audience=vault policies=my-app
+#     bound_service_account_namespaces=default audience=vault token_policies=my-app token_ttl=10m
 #   vault kv put secret/my-app/db password=s3cret
 #   EOS
 apiVersion: v1

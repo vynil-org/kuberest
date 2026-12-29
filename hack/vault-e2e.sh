@@ -39,6 +39,6 @@ vault_exec write auth/kubernetes/config \
   kubernetes_ca_cert="$(kubectl config view --raw --minify -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}' | base64 -d)"
 echo 'path "secret/data/app/*" { capabilities = ["read"] }' | vault_exec policy write app -
 vault_exec write auth/kubernetes/role/app bound_service_account_names=app,not-annotated \
-  bound_service_account_namespaces="$ns" audience=vault token_policies=app
+  bound_service_account_namespaces="$ns" audience=vault token_policies=app token_ttl=10m
 vault_exec kv put secret/app/db password=s3cret
 vault_exec kv put secret/other/db password=forbidden
