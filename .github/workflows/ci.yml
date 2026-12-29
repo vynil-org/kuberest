@@ -123,7 +123,8 @@ jobs:
         with:
           # without a token, the release lookup hits the GitHub API rate limit (403)
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          version: v1.30
+          # a full version: "v1.30" alone no longer resolves to a k3s image
+          version: v1.30.14+k3s1
           k3d-name: kube
           k3d-args: "--no-lb --no-rollback --k3s-arg --disable=traefik,servicelb,metrics-server@server:*"
       - run: kubectl apply -k deploy/crd
@@ -343,7 +344,8 @@ jobs:
         with:
           # without a token, the release lookup hits the GitHub API rate limit (403)
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          version: v1.30
+          # a full version: "v1.30" alone no longer resolves to a k3s image
+          version: v1.30.14+k3s1
           k3d-name: kube
           k3d-args: "--no-lb --no-rollback --k3s-arg --disable=traefik,servicelb,metrics-server@server:*"
 
@@ -351,7 +353,11 @@ jobs:
         run: cargo build
       - name: Install crd
         run: cargo run --bin crdgen | kubectl apply -f -
+      - name: Start Vault with the Kubernetes auth method
+        run: hack/vault-e2e.sh k3d-kube https://k3d-kube-server-0:6443
       - name: Run all default features integration library tests
+        env:
+          VAULT_ADDR: http://127.0.0.1:8200
         run: cargo test --lib --all -- --ignored
 
   unit:

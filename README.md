@@ -73,5 +73,36 @@ kubectl wait -n kuberest --for=condition=available deploy/kuberest --timeout=30s
 
 The controller can either function per-tenant (refuse to read secrets from namespace that doesnt share the same label mostly) or behave globally. The default behaviour is to limit to current tenant, to activate, set the environement variable MULTI_TENANT to false (or tenants.enabled=false for the chart). You can also select the common label value using the variable TENANT_LABEL (or tenants.label for the chart).
 
+### Vault
+
+A script can read [Vault](https://developer.hashicorp.com/vault) KV v2 secrets, logged in with the [Kubernetes auth method](https://developer.hashicorp.com/vault/docs/auth/kubernetes) as a ServiceAccount of the `RestEndPoint` namespace. Nothing is stored in a Kubernetes Secret unless you put it in `outputs`.
+
+```yaml
+  init: |
+    let vault = new_vault(#{ url: "https://vault.example.com", serviceAccount: "my-app", role: "my-app" });
+    #{ db: vault.kv_read("secret", "my-app/db") }
+  client:
+    baseurl: https://my-app.example.com/api
+    headers:
+      Authorization: 'Bearer {{ init.db.token }}'
+```
+
+| `new_vault` option | |
+|---|---|
+| `url` | address of Vault, without `/v1` (required) |
+| `serviceAccount` | name of a ServiceAccount of the `RestEndPoint` namespace (required) |
+| `role` | role of the auth method (required) |
+| `mount` | path of the auth method, `kubernetes` by default |
+| `ca` | PEM certificates to trust in addition to the public ones |
+
+It requires:
+- `vault.enabled=true` in the chart (disabled by default), which lets the operator request ServiceAccount tokens;
+- the ServiceAccount to opt in with the annotation `kuberest.solidite.fr/allow-token: "true"`;
+- the Vault role to accept the audience `vault` (`vault.audience` in the chart), for this ServiceAccount and namespace only.
+
+Call Vault from `init`: a failure there stops the reconcile before any request to your API, is reported in the status and retried. Anyone allowed to write a `RestEndPoint` in a namespace can use every annotated ServiceAccount of that namespace, and send what it reads to the API of their choice: annotate only the accounts made for this. Set a short `token_ttl` on the role (`10m` for instance): each reconcile logs in, and Vault keeps the tokens alive for 32 days by default. See [examples/vault/kubernetes-auth.yaml](examples/vault/kubernetes-auth.yaml).
+
+**Deletion**: `init` runs again during the teardown, and no token can be issued in a terminating namespace, nor for a deleted ServiceAccount. The `RestEndPoint` then stays, and so does its namespace. With `client.teardown: true`, a failed `init` releases it instead: the teardown script and the remote deletes are skipped, so **the remote objects are left behind** (they are listed in a `TeardownAbandoned` log and event). To delete them, remove the `RestEndPoint` before its namespace and ServiceAccount.
+
 ## Usage
 Please see the [documentation](https://vynil-org.github.io/kuberest/docs/)
