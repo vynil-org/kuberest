@@ -102,7 +102,7 @@ It requires:
 
 Call Vault from `init`: a failure there stops the reconcile before any request to your API, is reported in the status and retried. Anyone allowed to write a `RestEndPoint` in a namespace can use every annotated ServiceAccount of that namespace, and send what it reads to the API of their choice: annotate only the accounts made for this. Set a short `token_ttl` on the role (`10m` for instance): each reconcile logs in, and Vault keeps the tokens alive for 32 days by default. See [examples/vault/kubernetes-auth.yaml](examples/vault/kubernetes-auth.yaml).
 
-**Deletion**: `init` runs again during the teardown, and no token can be issued in a terminating namespace, nor for a deleted ServiceAccount. The `RestEndPoint` then stays, and so does its namespace. With `client.teardown: true`, a failed `init` releases it instead: the teardown script and the remote deletes are skipped, so **the remote objects are left behind** (they are listed in a `TeardownAbandoned` log and event). To delete them, remove the `RestEndPoint` before its namespace and ServiceAccount.
+**Deletion**: `init` runs again during the teardown, and no token can be issued in a terminating namespace, nor for a deleted ServiceAccount. The `RestEndPoint` then stays, and so does its namespace. With `client.teardown: true`, a failed `init` releases it instead: the teardown script and the remote deletes are skipped, so **the remote objects are left behind** (they are listed in a `TeardownAbandoned` log, and event unless the namespace is terminating: Kubernetes refuses it there). To delete them, remove the `RestEndPoint` before its namespace and ServiceAccount.
 
 ## Usage
 Please see the [documentation](https://vynil-org.github.io/kuberest/docs/)
