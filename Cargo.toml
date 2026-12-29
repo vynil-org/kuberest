@@ -3,7 +3,7 @@ name = "kuberest"
 version = "1.5.0"
 authors = [
   "Sébastien Huss <sebastien.huss@gmail.com>",
-  "Xavier Mortelette <reivaxm@users.noreply.github.com>",
+  "Xavier Mortelette <reivaxm@gmail.com>",
 ]
 edition = "2024"
 default-run = "controller"
