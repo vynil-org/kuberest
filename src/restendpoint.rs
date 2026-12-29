@@ -1233,13 +1233,12 @@ impl RestEndPoint {
 
         // Run the init script
         if let Some(script) = self.spec.init.clone() {
-            let cnd = conditions.clone();
             values["init"] = rhai.eval(&script).unwrap_or_else(|e| {
                 conditions.push(ApplicationCondition::init_script_failed(&format!("{e:?}")));
                 json!({})
             });
             // Validate that init-script went Ok
-            if cnd
+            if conditions
                 .iter()
                 .any(|c| c.condition_type != ConditionsType::InputMissing)
             {
@@ -1354,13 +1353,12 @@ impl RestEndPoint {
 
         // Run the pre script
         if let Some(script) = self.spec.pre.clone() {
-            let cnd = conditions.clone();
             values["pre"] = rhai.eval(&script).unwrap_or_else(|e| {
                 conditions.push(ApplicationCondition::pre_script_failed(&format!("{e:?}")));
                 json!({})
             });
             // Validate that pre-script went Ok
-            if cnd
+            if conditions
                 .iter()
                 .any(|c| c.condition_type != ConditionsType::InputMissing)
             {
@@ -2342,7 +2340,6 @@ impl RestEndPoint {
 
             // Run the init script
             if let Some(script) = self.spec.init.clone() {
-                let cnd = conditions.clone();
                 let mut failure = None;
                 values["init"] = rhai.eval(&script).unwrap_or_else(|e| {
                     failure = Some(format!("{e:?}"));
@@ -2356,7 +2353,7 @@ impl RestEndPoint {
                 }
                 // Validate that init-script went Ok
                 if abandoned.is_none()
-                    && cnd
+                    && conditions
                         .iter()
                         .any(|c| c.condition_type != ConditionsType::InputMissing)
                 {
@@ -2473,14 +2470,13 @@ impl RestEndPoint {
 
         // Start the teardown script
         if let Some(script) = self.spec.teardown.clone().filter(|_| abandoned.is_none()) {
-            let cnd = conditions.clone();
             values["pre"] = rhai.eval(&script).unwrap_or_else(|e| {
                 conditions.push(ApplicationCondition::post_script_failed(&format!("{e:?}")));
                 json!({})
             });
             values["teardown"] = values["pre"].clone();
             // Validate that teardown went Ok
-            if cnd
+            if conditions
                 .iter()
                 .any(|c| c.condition_type != ConditionsType::InputMissing)
             {
@@ -2985,20 +2981,74 @@ mod test {
         }
     }
 
+    /// A finalized RestEndPoint, without inputs, whose API is a closed port
+    fn rep_scripted() -> RestEndPoint {
+        let mut rep = rep_missing(true, Some(120));
+        rep.spec.inputs = None;
+        rep.spec.client.baseurl = "http://127.0.0.1:1".into();
+        rep
+    }
+
+    fn condition_types(status: &RestEndPointStatus) -> Vec<&ConditionsType> {
+        status.conditions.iter().map(|c| &c.condition_type).collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_init_or_pre_script_stops_before_the_api() {
+        vynil_core::set_client_name(super::get_client_name);
+        for init in [true, false] {
+            let mut rep = rep_scripted();
+            rep.spec.writes = serde_json::from_value(json!([
+                {"name": "g", "path": "things", "items": [{"name": "i", "values": "a: 1"}]}
+            ]))
+            .unwrap();
+            let failing = Some(r#"throw "boom""#.to_string());
+            if init {
+                rep.spec.init = failing;
+            } else {
+                rep.spec.pre = failing;
+            }
+            let (ctx, calls) = apiserver_without_inputs(rep.clone());
+            let action = reconcile(Arc::new(rep), ctx).await.expect("reported");
+            assert_eq!(action, Action::requeue(Duration::from_secs(120)), "init: {init}");
+            let status = patched_status(&calls);
+            let failed = if init {
+                ConditionsType::InitScriptFailed
+            } else {
+                ConditionsType::PreScriptFailed
+            };
+            // nothing was sent: there would be a write failure otherwise
+            assert_eq!(
+                condition_types(&status),
+                vec![&failed, &ConditionsType::Ready],
+                "init: {init}"
+            );
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failed_init_or_teardown_script_keeps_the_finalizer() {
+        vynil_core::set_client_name(super::get_client_name);
         for init in [true, false] {
-            let mut rep = rep_missing(true, None)
+            let mut rep = rep_scripted()
                 .with_status(status_with(vec![an_owned_write()]))
                 .needs_delete();
+            rep.spec.client.teardown = None;
+            let failing = Some(r#"throw "boom""#.to_string());
             if init {
-                rep.spec.init = Some("#{}".into());
+                rep.spec.init = failing;
             } else {
-                rep.spec.teardown = Some("#{}".into());
+                rep.spec.teardown = failing;
             }
             let (ctx, calls) = apiserver_without_inputs(rep.clone());
             assert!(reconcile(Arc::new(rep), ctx).await.is_err(), "init: {init}");
-            assert_eq!(patched_status(&calls).owned_target, vec![an_owned_write()]);
+            let status = patched_status(&calls);
+            // no delete was attempted: there would be a delete failure otherwise
+            assert!(
+                !condition_types(&status).contains(&&ConditionsType::WriteDeleteFailed),
+                "init: {init}"
+            );
+            assert_eq!(status.owned_target, vec![an_owned_write()]);
             assert!(!finalizer_was_removed(&calls), "init: {init}");
         }
     }
