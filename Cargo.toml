@@ -1,6 +1,6 @@
 [package]
 name = "kuberest"
-version = "1.4.2"
+version = "1.5.0"
 authors = ["Sébastien Huss <sebastien.huss@gmail.com>"]
 edition = "2024"
 default-run = "controller"
